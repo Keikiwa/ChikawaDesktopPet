@@ -339,8 +339,8 @@
     var wasHorizontal = swipeStart.horizontal;
     swipeStart = null;
     if (!wasHorizontal || Math.abs(dx) < 48) return; // 太短或非横向，忽略
-    if (dx > 0) setPetByIndex(curIdx + 1);           // 右滑 → 下一张
-    else        setPetByIndex(curIdx - 1);           // 左滑 → 上一张
+    if (dx > 0) setPetByIndex(curIdx - 1);           // 右滑 → 上一张（内容跟手）
+    else        setPetByIndex(curIdx + 1);           // 左滑 → 下一张
   });
   stage.addEventListener('pointercancel', function () { swipeStart = null; });
 
@@ -474,7 +474,7 @@
   });
 
   // ===== 自动更新：GitHub Releases 作为免费更新源 =====
-  var APP_VERSION = '1.1';
+  var APP_VERSION = '1.2';
   var REPO_API = 'https://api.github.com/repos/Keikiwa/ChikawaDesktopPet/releases/latest';
   function isNewerVersion(a, b) {
     var pa = a.split('.'), pb = b.split('.');

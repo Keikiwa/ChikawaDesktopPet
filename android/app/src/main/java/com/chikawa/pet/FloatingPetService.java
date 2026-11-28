@@ -41,10 +41,12 @@ public class FloatingPetService extends Service {
     private static final float MAX_DP = 320f;
 
     private WindowManager wm;
-    private ImageView petView;
+    private android.widget.FrameLayout rootView;
+    private ImageView imgView;
     private WindowManager.LayoutParams params;
     private float widthDp = 140f;
     private float aspect = 1f;
+    private int touchPadPx = 0;
     private SoundPool soundPool;
     private int squeakId = 0;
 
@@ -82,28 +84,44 @@ public class FloatingPetService extends Service {
         if (bmp == null || bmp.getWidth() <= 0) return;
         removeView();
         aspect = (float) bmp.getHeight() / bmp.getWidth();
-        petView = new ImageView(this);
-        petView.setImageBitmap(bmp);
 
+        // 触摸软垫：图片外围多一圈透明可触摸区，减少手指落在图外时穿透到桌面
         float density = getResources().getDisplayMetrics().density;
+        touchPadPx = (int) (28 * density);
+        rootView = new android.widget.FrameLayout(this);
+        imgView = new ImageView(this);
+        imgView.setImageBitmap(bmp);
+        rootView.addView(imgView, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        rootView.setPadding(touchPadPx, touchPadPx, touchPadPx, touchPadPx);
+
         params = new WindowManager.LayoutParams(
-                (int) (widthDp * density), (int) (widthDp * aspect * density),
+                (int) (widthDp * density) + touchPadPx * 2,
+                (int) (widthDp * aspect * density) + touchPadPx * 2,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 60;
-        params.y = 400;
+        params.x = 60 - touchPadPx;
+        params.y = 400 - touchPadPx;
 
-        petView.setOnTouchListener(buildTouchListener());
-        wm.addView(petView, params);
+        rootView.setOnTouchListener(buildTouchListener());
+        wm.addView(rootView, params);
     }
+
+    /** 手势模式：0=空闲 1=拖拽 2=缩放。一旦进入缩放就锁定，避免缩放间隙被误判为拖拽（防抖） */
+    private static final int MODE_IDLE = 0, MODE_DRAG = 1, MODE_SCALE = 2;
 
     private View.OnTouchListener buildTouchListener() {
         final ScaleGestureDetector scaleDetector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScaleBegin(ScaleGestureDetector d) {
+                        return true;
+                    }
                     @Override
                     public boolean onScale(ScaleGestureDetector d) {
                         widthDp = Math.max(MIN_DP, Math.min(MAX_DP, widthDp * d.getScaleFactor()));
@@ -111,29 +129,51 @@ public class FloatingPetService extends Service {
                         return true;
                     }
                 });
-        final float[] startRaw = new float[2];
-        final int[] startXY = new int[2];
+        final float[] lastRaw = new float[2];  // 拖拽基线：上次事件时手指的屏幕坐标
+        final int[] lastXY = new int[2];       // 拖拽基线：上次事件时窗口位置
         final boolean[] moved = {false};
         final long[] downAt = {0};
+        final int[] mode = {MODE_IDLE};
         return (v, event) -> {
             scaleDetector.onTouchEvent(event);
             if (scaleDetector.isInProgress()) return true;
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    startRaw[0] = event.getRawX();
-                    startRaw[1] = event.getRawY();
-                    startXY[0] = params.x;
-                    startXY[1] = params.y;
+                    lastRaw[0] = event.getRawX();
+                    lastRaw[1] = event.getRawY();
+                    lastXY[0] = params.x;
+                    lastXY[1] = params.y;
                     moved[0] = false;
                     downAt[0] = System.currentTimeMillis();
+                    mode[0] = MODE_DRAG;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    // 第二根手指按下 → 明确进入缩放模式，期间绝不拖拽
+                    mode[0] = MODE_SCALE;
+                    moved[0] = true; // 缩放手势结束后不触发单击/长按
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    // 一根手指抬起、还剩一根 → 把拖拽基线重新锚定到剩余手指，
+                    // 否则残余位移会把图片"瞬移"到旧基线上（妹妹反馈的抽搐根因）
+                    if (event.getPointerCount() - 1 == 1) {
+                        int upIdx = event.getActionIndex();
+                        int remainIdx = (upIdx == 0) ? 1 : 0;
+                        lastRaw[0] = event.getRawX(remainIdx);
+                        lastRaw[1] = event.getRawY(remainIdx);
+                        lastXY[0] = params.x;
+                        lastXY[1] = params.y;
+                        mode[0] = MODE_DRAG;
+                    }
                     return true;
                 case MotionEvent.ACTION_MOVE:
-                    float dx = event.getRawX() - startRaw[0];
-                    float dy = event.getRawY() - startRaw[1];
-                    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved[0] = true;
-                    params.x = startXY[0] + (int) dx;
-                    params.y = startXY[1] + (int) dy;
-                    wm.updateViewLayout(petView, params);
+                    if (mode[0] == MODE_DRAG && event.getPointerCount() == 1) {
+                        float dx = event.getRawX() - lastRaw[0];
+                        float dy = event.getRawY() - lastRaw[1];
+                        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved[0] = true;
+                        params.x = lastXY[0] + (int) dx;
+                        params.y = lastXY[1] + (int) dy;
+                        wm.updateViewLayout(rootView, params);
+                    }
                     return true;
                 case MotionEvent.ACTION_UP:
                     long held = System.currentTimeMillis() - downAt[0];
@@ -143,8 +183,10 @@ public class FloatingPetService extends Service {
                         // 长按关闭悬浮窗
                         hideNow();
                     }
+                    mode[0] = MODE_IDLE;
                     return true;
                 case MotionEvent.ACTION_CANCEL:
+                    mode[0] = MODE_IDLE;
                     return true;
             }
             return true;
@@ -152,23 +194,23 @@ public class FloatingPetService extends Service {
     }
 
     private void applySize() {
-        if (petView == null || params == null) return;
+        if (rootView == null || params == null) return;
         float density = getResources().getDisplayMetrics().density;
-        params.width = (int) (widthDp * density);
-        params.height = (int) (widthDp * aspect * density);
-        wm.updateViewLayout(petView, params);
+        params.width = (int) (widthDp * density) + touchPadPx * 2;
+        params.height = (int) (widthDp * aspect * density) + touchPadPx * 2;
+        wm.updateViewLayout(rootView, params);
     }
 
     /** 轻点：挤压回弹 + 吱吱声 */
     private void playTap() {
-        if (petView == null) return;
-        petView.setPivotX(petView.getWidth() / 2f);
-        petView.setPivotY(petView.getHeight());
-        petView.animate()
+        if (imgView == null) return;
+        imgView.setPivotX(imgView.getWidth() / 2f);
+        imgView.setPivotY(imgView.getHeight());
+        imgView.animate()
                 .scaleX(1.06f).scaleY(0.85f).setDuration(90)
                 .withEndAction(() -> {
-                    if (petView != null) {
-                        petView.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
+                    if (imgView != null) {
+                        imgView.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
                     }
                 }).start();
         if (soundPool != null && squeakId != 0) {
@@ -207,12 +249,13 @@ public class FloatingPetService extends Service {
     }
 
     private void removeView() {
-        if (petView != null) {
+        if (rootView != null) {
             try {
-                wm.removeView(petView);
+                wm.removeView(rootView);
             } catch (Exception ignored) {
             }
-            petView = null;
+            rootView = null;
+            imgView = null;
         }
     }
 
