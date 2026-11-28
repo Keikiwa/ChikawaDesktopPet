@@ -268,18 +268,62 @@
   pet.addEventListener('pointerup', pressUp);
   pet.addEventListener('pointercancel', pressUp);
 
+  // ===== 图片序列：3 张裁剪图在前，160 张 raw 在后，支持左右滑动切换 =====
+  var SEQUENCE = [
+    'assets/chiikawa.png',
+    'assets/hachiware.png',
+    'assets/usagi.png'
+  ];
+  var curIdx = 0;
+  var manifestReady = null;
+
+  function setPetByIndex(i) {
+    if (i < 0 || i >= SEQUENCE.length) return false;
+    curIdx = i;
+    petImg.src = SEQUENCE[i];
+    // 只有前三张对应默认头像，高亮之；raw 图则全部不亮
+    avatars.forEach(function (a, ai) {
+      a.classList.toggle('active', ai === i);
+    });
+    return true;
+  }
+
   // ===== 默认三角色切换 =====
   var avatars = document.querySelectorAll('.avatar');
   avatars.forEach(function (av) {
-    av.addEventListener('pointerdown', function (e) {
+    var key = av.getAttribute('data-char');
+    var idx = SEQUENCE.indexOf(CHARACTERS[key]);
+    av.addEventListener('click', function (e) {
       e.stopPropagation();
-      var key = av.getAttribute('data-char');
-      if (av.classList.contains('active')) return;
-      avatars.forEach(function (a) { a.classList.remove('active'); });
-      av.classList.add('active');
-      petImg.src = CHARACTERS[key];
+      setPetByIndex(idx);
     });
   });
+
+  // ===== 舞台左右滑动：手指在角色图之外横滑切换图片 =====
+  var stage = document.getElementById('stage');
+  var swipeStart = null; // {x, y, horizontal}
+  stage.addEventListener('pointerdown', function (e) {
+    if (pet.contains(e.target)) return; // 摸头交互不参与滑动
+    swipeStart = { x: e.clientX, y: e.clientY, horizontal: false };
+  });
+  stage.addEventListener('pointermove', function (e) {
+    if (!swipeStart) return;
+    var dx = e.clientX - swipeStart.x;
+    var dy = e.clientY - swipeStart.y;
+    if (!swipeStart.horizontal && Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      swipeStart.horizontal = true;
+    }
+  });
+  stage.addEventListener('pointerup', function (e) {
+    if (!swipeStart) return;
+    var dx = e.clientX - swipeStart.x;
+    var wasHorizontal = swipeStart.horizontal;
+    swipeStart = null;
+    if (!wasHorizontal || Math.abs(dx) < 48) return; // 太短或非横向，忽略
+    if (dx > 0) setPetByIndex(curIdx + 1);           // 右滑 → 下一张
+    else        setPetByIndex(curIdx - 1);           // 左滑 → 上一张
+  });
+  stage.addEventListener('pointercancel', function () { swipeStart = null; });
 
   // ===== 图库：所有 raw 贴图，网格选择 =====
   var gallery = document.getElementById('gallery');
@@ -287,20 +331,21 @@
   var moreBtn = document.getElementById('moreBtn');
   var gridBuilt = false;
 
-  moreBtn.addEventListener('pointerdown', function (e) {
+  moreBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     if (!gridBuilt) buildGrid();
     gallery.classList.toggle('open');
   });
-  gallery.addEventListener('pointerdown', function (e) {
-    // 点浮层空白处关闭
+  gallery.addEventListener('click', function (e) {
+    // 点浮层空白处关闭（click 在滚动手势后不会触发，不影响滚动）
     if (e.target === gallery || e.target === grid) gallery.classList.remove('open');
   });
 
   function buildGrid() {
-    fetch('assets/manifest.json')
+    manifestReady = fetch('assets/manifest.json')
       .then(function (r) { return r.json(); })
       .then(function (items) {
+        SEQUENCE = SEQUENCE.concat(items); // 拼入滑动序列
         items.forEach(function (src) {
           var cell = document.createElement('div');
           cell.className = 'cell';
@@ -308,10 +353,10 @@
           img.loading = 'lazy';
           img.src = src;
           cell.appendChild(img);
-          cell.addEventListener('pointerdown', function (e) {
+          // 用 click：滚动手势不会误触发选中
+          cell.addEventListener('click', function (e) {
             e.stopPropagation();
-            petImg.src = src;
-            avatars.forEach(function (a) { a.classList.remove('active'); });
+            setPetByIndex(SEQUENCE.indexOf(src));
             gallery.classList.remove('open');
           });
           grid.appendChild(cell);
