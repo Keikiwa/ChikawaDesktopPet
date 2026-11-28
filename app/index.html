@@ -61,21 +61,6 @@
   .avatar.active { border-color: #8ec5b6; transform: scale(1.1); }
   .avatar:active { transform: scale(.95); }
 
-  /* ===== 左上角 `···` 按钮 ===== */
-  #moreBtn {
-    position: fixed;
-    top: max(14px, env(safe-area-inset-top)); left: 14px;
-    width: 44px; height: 44px;
-    border-radius: 50%;
-    background: rgba(255,255,255,.9);
-    box-shadow: 0 2px 8px rgba(0,0,0,.08);
-    border: none;
-    font-size: 20px; font-weight: 700; letter-spacing: 2px;
-    color: #b9a58e; line-height: 0;
-    cursor: pointer;
-    z-index: 20;
-  }
-
   #wallLayer {
     position: fixed; inset: 0;
     background-size: cover;
@@ -87,10 +72,49 @@
   }
   #stage, #switcher { position: relative; z-index: 1; }
 
-  /* ===== ··· 更多菜单 ===== */
-  #menu {
+  /* ===== 欣赏模式：隐藏全部 UI 与角色，纯壁纸 ===== */
+  body.immersive #gridBtn,
+  body.immersive #moreBtn,
+  body.immersive #menu,
+  body.immersive #switcher,
+  body.immersive #pet,
+  body.immersive .sheet,
+  body.immersive .sheet-mask { display: none !important; }
+
+  /* 左上角 ▦ 图库入口 */
+  #gridBtn {
     position: fixed;
     top: max(14px, env(safe-area-inset-top)); left: 14px;
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.9);
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    border: none;
+    font-size: 18px;
+    color: #b9a58e; line-height: 0;
+    cursor: pointer;
+    z-index: 20;
+  }
+
+  /* 右上角 ··· 菜单入口 */
+  #moreBtn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top)); right: 14px;
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.9);
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    border: none;
+    font-size: 20px; font-weight: 700; letter-spacing: 2px;
+    color: #b9a58e; line-height: 0;
+    cursor: pointer;
+    z-index: 20;
+  }
+
+  /* ===== ··· 更多菜单（右上角）===== */
+  #menu {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top)); right: 14px;
     width: 150px;
     background: rgba(255,255,255,.96);
     border-radius: 14px;
@@ -215,6 +239,7 @@
 </head>
 <body>
   <div id="wallLayer"></div>
+  <button id="gridBtn" title="贴图库">▦</button>
   <button id="moreBtn">···</button>
 
   <div id="menu">
@@ -243,14 +268,17 @@
   <div class="sheet-mask" id="wallMask"></div>
   <div class="sheet" id="wallSheet">
     <div class="sheet-head">
-      <h3>壁纸 · 拨动选择，透明度 0 为无壁纸</h3>
-      <button class="head-btn" id="wallSaveBtn">⬇ 下载当前壁纸</button>
+      <h3>壁纸 · 拨动选择</h3>
+      <div style="display:flex; gap:8px;">
+        <button class="head-btn" id="wallSaveBtn">⬇ 下载</button>
+        <button class="head-btn" id="wallImmersiveBtn">⛶ 欣赏模式</button>
+      </div>
     </div>
     <div id="wallStrip"></div>
     <div class="row">
       <label>壁纸透明度</label>
-      <input type="range" id="wallOpacity" min="0" max="100" value="0">
-      <span class="val" id="wallOpacityVal">0%</span>
+      <input type="range" id="wallOpacity" min="0" max="100" value="40">
+      <span class="val" id="wallOpacityVal">40%</span>
     </div>
   </div>
 
@@ -446,21 +474,26 @@
     var wasHorizontal = swipeStart.horizontal;
     swipeStart = null;
     if (!wasHorizontal || Math.abs(dx) < 48) return; // 太短或非横向，忽略
+    if (immersive) {
+      // 欣赏模式：滑动切壁纸（右滑上一张，内容跟手）
+      wallStep(dx > 0 ? -1 : 1);
+      return;
+    }
     if (dx > 0) setPetByIndex(curIdx - 1);           // 右滑 → 上一张（内容跟手）
     else        setPetByIndex(curIdx + 1);           // 左滑 → 下一张
   });
   stage.addEventListener('pointercancel', function () { swipeStart = null; });
 
-  // ===== 图库：所有 raw 贴图，网格选择 =====
+  // ===== 图库：所有 raw 贴图，网格选择（左上角 ▦ 入口）=====
   var gallery = document.getElementById('gallery');
   var grid = document.getElementById('grid');
-  var moreBtn = document.getElementById('moreBtn');
+  var gridBtn = document.getElementById('gridBtn');
   var gridBuilt = false;
 
-  moreBtn.addEventListener('click', function (e) {
+  gridBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     if (!gridBuilt) buildGrid();
-    gallery.classList.toggle('open');
+    gallery.classList.add('open');
   });
   gallery.addEventListener('click', function (e) {
     // 点浮层空白处关闭（click 在滚动手势后不会触发，不影响滚动）
@@ -556,17 +589,20 @@
   var wallOpacity = document.getElementById('wallOpacity');
   var wallOpacityVal = document.getElementById('wallOpacityVal');
   var wallSaveBtn = document.getElementById('wallSaveBtn');
-  var WALL = { src: null, opacity: 0 };
+  var WALL = { src: null, opacity: 40 };
   try { Object.assign(WALL, JSON.parse(localStorage.getItem('wallSetting') || '{}')); } catch (err) {}
+  var wallItems = [];
   var wallScrollTimer = null;
   var wallBuilt = false;
 
   function applyWallpaper() {
-    if (!WALL.src || !WALL.opacity) {
+    // 欣赏模式下显示透明度强制 100%，但用户配置不受影响
+    var op = immersive ? 100 : WALL.opacity;
+    if (!WALL.src || !op) {
       wallLayer.style.opacity = 0;
     } else {
       wallLayer.style.backgroundImage = 'url("' + WALL.src + '")';
-      wallLayer.style.opacity = WALL.opacity / 100;
+      wallLayer.style.opacity = op / 100;
     }
     try { localStorage.setItem('wallSetting', JSON.stringify(WALL)); } catch (err) {}
   }
@@ -576,6 +612,7 @@
     fetch('assets/wallpapers.json')
       .then(function (r) { return r.json(); })
       .then(function (items) {
+        wallItems = items;
         items.forEach(function (src) {
           var t = document.createElement('div');
           t.className = 'wallThumb';
@@ -758,6 +795,58 @@
       }).catch(function () { showToast('开启失败'); });
     }).catch(function () { showToast('操作失败'); });
   }
+
+  // ===== 欣赏模式：隐藏全部 UI，滑动切壁纸，双击/返回键退出 =====
+  var immersive = false;
+  var wallImmersiveBtn = document.getElementById('wallImmersiveBtn');
+
+  function wallStep(dir) {
+    if (!wallItems.length) return;
+    var idx = wallItems.indexOf(WALL.src);
+    idx = (idx < 0) ? 0 : idx + dir;
+    idx = Math.max(0, Math.min(wallItems.length - 1, idx));
+    WALL.src = wallItems[idx];
+    applyWallpaper();
+  }
+
+  function enterImmersive() {
+    closeSheet(wallSheet, wallMask);
+    menu.classList.remove('open');
+    immersive = true;
+    document.body.classList.add('immersive');
+    applyWallpaper();
+    showToast('左右滑动切换壁纸 · 双击退出');
+  }
+  function exitImmersive() {
+    immersive = false;
+    document.body.classList.remove('immersive');
+    applyWallpaper();
+  }
+
+  wallImmersiveBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    enterImmersive();
+  });
+
+  // 双击退出（跨平台主出口）
+  var lastImmersiveTap = 0;
+  document.addEventListener('pointerup', function () {
+    if (!immersive) return;
+    var now = Date.now();
+    if (now - lastImmersiveTap < 320) exitImmersive();
+    lastImmersiveTap = now;
+  });
+
+  // 安卓返回键/返回手势：欣赏模式下退出模式；非模式且无回退历史时退出应用
+  try {
+    if (isNative()) {
+      var AppPlugin = window.Capacitor.Plugins.App;
+      AppPlugin.addListener('backButton', function (data) {
+        if (immersive) { exitImmersive(); return; }
+        if (!data.canGoBack) AppPlugin.exitApp();
+      });
+    }
+  } catch (err) {}
 
   // ===== 自动更新：GitHub Releases 作为免费更新源 =====
   var APP_VERSION = '1.3';
