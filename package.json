@@ -1,0 +1,14 @@
+{
+  "name": "chikawa-pet",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ちいかわ桌宠 MVP",
+  "dependencies": {
+    "@capacitor-community/media": "^9.1.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

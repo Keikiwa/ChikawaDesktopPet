@@ -1,0 +1,8 @@
+{
+  "appId": "com.chikawa.pet",
+  "appName": "吉伊卡哇桌宠",
+  "webDir": "app",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -338,13 +338,36 @@
     c.width = srcImg.naturalWidth;
     c.height = srcImg.naturalHeight;
     c.getContext('2d').drawImage(srcImg, 0, 0);
-    var a = document.createElement('a');
-    a.href = c.toDataURL('image/png');
-    a.download = 'chiikawa-pet-' + Date.now() + '.png';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    showToast('已保存');
+    var dataURL = c.toDataURL('image/png');
+
+    // APK 内：走 MediaStore 存入系统相册；浏览器：直接下载
+    var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (isNative) {
+      var Media = window.Capacitor.Plugins.Media;
+      var ALBUM = '吉伊卡哇桌宠';
+      Media.getAlbums().then(function (res) {
+        var found = null;
+        (res.albums || []).forEach(function (al) {
+          if (al.name === ALBUM) found = al.identifier;
+        });
+        if (found) return found;
+        return Media.createAlbum({ name: ALBUM }).then(function (r) { return r.id; });
+      }).then(function (albumId) {
+        return Media.savePhoto({ path: dataURL, albumIdentifier: albumId, name: 'chiikawa-' + Date.now() + '.png' });
+      }).then(function () {
+        showToast('已存到相册');
+      }).catch(function () {
+        showToast('保存失败');
+      });
+    } else {
+      var a = document.createElement('a');
+      a.href = dataURL;
+      a.download = 'chiikawa-pet-' + Date.now() + '.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('已保存');
+    }
   });
 })();
 </script>
