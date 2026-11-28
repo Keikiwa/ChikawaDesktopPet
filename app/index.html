@@ -76,40 +76,99 @@
     z-index: 20;
   }
 
-  /* ===== 不显眼的保存按钮（右上角小圆点）===== */
-  #saveBtn {
-    position: fixed;
-    top: max(14px, env(safe-area-inset-top)); right: 14px;
-    width: 34px; height: 34px;
-    border-radius: 50%;
-    background: rgba(255,255,255,.55);
-    box-shadow: 0 1px 4px rgba(0,0,0,.06);
-    border: none;
-    color: #cbbfae;
-    cursor: pointer;
-    z-index: 20;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 15px;
+  #wallLayer {
+    position: fixed; inset: 0;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity .2s ease;
   }
-  #saveBtn:active { transform: scale(.92); }
+  #stage, #switcher { position: relative; z-index: 1; }
 
-  /* 悬浮窗开关：藏在保存按钮下面 */
-  #floatBtn {
+  /* ===== ··· 更多菜单 ===== */
+  #menu {
     position: fixed;
-    top: calc(max(14px, env(safe-area-inset-top)) + 42px); right: 14px;
-    width: 34px; height: 34px;
-    border-radius: 50%;
-    background: rgba(255,255,255,.55);
-    box-shadow: 0 1px 4px rgba(0,0,0,.06);
-    border: none;
-    color: #cbbfae;
-    cursor: pointer;
+    top: max(14px, env(safe-area-inset-top)); left: 14px;
+    width: 150px;
+    background: rgba(255,255,255,.96);
+    border-radius: 14px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.14);
+    padding: 6px;
     z-index: 20;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 14px;
+    display: none;
   }
-  #floatBtn.on { background: #8ec5b6; color: #fff; }
-  #floatBtn:active { transform: scale(.92); }
+  #menu.open { display: block; }
+  #menu .mi {
+    padding: 11px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    color: #6b5d4d;
+    cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  #menu .mi:active { background: rgba(142,197,182,.15); }
+  #menu .mi .state { font-size: 12px; color: #b0a08c; }
+
+  /* ===== 底部弹出面板（壁纸 / 设置共用）===== */
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    max-height: 46%;
+    background: rgba(255,255,255,.97);
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -6px 24px rgba(0,0,0,.14);
+    z-index: 35;
+    transform: translateY(105%);
+    transition: transform .28s cubic-bezier(.32,.72,.35,1);
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .sheet.open { transform: translateY(0); }
+  .sheet h3 { font-size: 14px; color: #6b5d4d; margin: 0 0 12px; font-weight: 600; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .sheet-head h3 { margin: 0; }
+  .sheet-head .head-btn {
+    border: none; background: rgba(142,197,182,.14); color: #5ba08e;
+    font-size: 12px; padding: 7px 12px; border-radius: 16px; cursor: pointer;
+  }
+  .sheet-head .head-btn:active { transform: scale(.94); }
+  .sheet-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,.25);
+    z-index: 34; display: none;
+  }
+  .sheet-mask.open { display: block; }
+
+  /* ===== 壁纸轮盘 ===== */
+  #wallStrip {
+    display: flex; gap: 10px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding: 10px 34%;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  #wallStrip::-webkit-scrollbar { display: none; }
+  .wallThumb {
+    flex: 0 0 72px;
+    height: 118px;
+    border-radius: 10px;
+    background-size: cover;
+    background-position: center;
+    scroll-snap-align: center;
+    opacity: .45;
+    transform: scale(.9);
+    transition: opacity .2s ease, transform .2s ease;
+    cursor: pointer;
+    border: 2px solid transparent;
+  }
+  .wallThumb.center { opacity: 1; transform: scale(1); border-color: #8ec5b6; }
+
+  /* 设置滑杆行 */
+  .row { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+  .row label { flex: 0 0 96px; font-size: 13px; color: #6b5d4d; }
+  .row input[type=range] { flex: 1; accent-color: #8ec5b6; }
+  .row .val { flex: 0 0 44px; text-align: right; font-size: 12px; color: #b0a08c; }
+  .row input[type=checkbox] { accent-color: #8ec5b6; width: 18px; height: 18px; }
 
   /* ===== 图库网格浮层 ===== */
   #gallery {
@@ -155,9 +214,15 @@
 </style>
 </head>
 <body>
+  <div id="wallLayer"></div>
   <button id="moreBtn">···</button>
-  <button id="saveBtn" title="保存到相册">⬇</button>
-  <button id="floatBtn" title="悬浮窗">浮</button>
+
+  <div id="menu">
+    <div class="mi" data-act="wall">壁纸</div>
+    <div class="mi" data-act="settings">设置</div>
+    <div class="mi" data-act="save">保存图片</div>
+    <div class="mi" data-act="float">悬浮窗 <span class="state" id="floatState">关</span></div>
+  </div>
 
   <div id="stage">
     <div id="pet">
@@ -174,6 +239,32 @@
   <div id="gallery"><div id="grid"></div></div>
   <div id="toast"></div>
 
+  <!-- 壁纸轮盘面板 -->
+  <div class="sheet-mask" id="wallMask"></div>
+  <div class="sheet" id="wallSheet">
+    <div class="sheet-head">
+      <h3>壁纸 · 拨动选择，透明度 0 为无壁纸</h3>
+      <button class="head-btn" id="wallSaveBtn">⬇ 下载当前壁纸</button>
+    </div>
+    <div id="wallStrip"></div>
+    <div class="row">
+      <label>壁纸透明度</label>
+      <input type="range" id="wallOpacity" min="0" max="100" value="0">
+      <span class="val" id="wallOpacityVal">0%</span>
+    </div>
+  </div>
+
+  <!-- 设置面板 -->
+  <div class="sheet-mask" id="setMask"></div>
+  <div class="sheet" id="setSheet">
+    <h3>设置</h3>
+    <div class="row"><label>音效</label><input type="checkbox" id="setSoundOn" checked></div>
+    <div class="row"><label>音量</label><input type="range" id="setVolume" min="0" max="100" value="100"><span class="val" id="setVolumeVal">100%</span></div>
+    <div class="row"><label>按压形变幅度</label><input type="range" id="setSquish" min="80" max="95" value="88"><span class="val" id="setSquishVal">88%</span></div>
+    <div class="row"><label>悬浮窗大小</label><input type="range" id="setSize" min="60" max="320" value="140"><span class="val" id="setSizeVal">140dp</span></div>
+    <div class="row"><label>悬浮窗单击挤压</label><input type="checkbox" id="setTapSquish" checked></div>
+  </div>
+
 <script>
 (function () {
   'use strict';
@@ -185,10 +276,19 @@
   };
 
   // ===== 交互参数（对齐 DeepSeek-Balance-Whale-Widget 的实测手感）=====
-  var SQUISH = 'scaleY(0.88) scaleX(1.05)';   // 按压形变：纵向压 12%、横向鼓 5%
-  var IDLE = 'scaleY(1) scaleX(1)';
   var PRESS_VISUAL_TAP_MS = 32;               // 超短点按：强制展示至少 32ms 压扁
   var RELEASE_LEAD_MS = 40;                   // 松手音比按压音结束提前 40ms 接上
+
+  // ===== 用户设置（localStorage 持久化）=====
+  var SETTINGS = { soundOn: true, volume: 1, squish: 0.88, floatSize: 140, tapSquish: true };
+  try { Object.assign(SETTINGS, JSON.parse(localStorage.getItem('petSettings') || '{}')); } catch (err) {}
+  function saveSettings() {
+    try { localStorage.setItem('petSettings', JSON.stringify(SETTINGS)); } catch (err) {}
+  }
+  function squishCSS() {
+    var s = SETTINGS.squish;
+    return 'scaleY(' + s + ') scaleX(' + (1 + (1 - s) * 0.42).toFixed(3) + ')';
+  }
 
   var pet = document.getElementById('pet');
   var petImg = document.getElementById('petImg');
@@ -199,6 +299,7 @@
 
   // ===== 音效：Web Audio 预解码，pointerdown 同步起播保证手感 =====
   var audioCtx = null;
+  var masterGain = null;
   var pressBuf = null, releaseBuf = null;
   var pressSrc = null, pressStartAt = 0;
 
@@ -206,6 +307,9 @@
     if (audioCtx) return;
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = SETTINGS.soundOn ? SETTINGS.volume : 0;
+      masterGain.connect(audioCtx.destination);
       fetch('assets/Ya1.mp3').then(function (r) { return r.arrayBuffer(); })
         .then(function (b) { return audioCtx.decodeAudioData(b); })
         .then(function (b) { pressBuf = b; });
@@ -214,6 +318,9 @@
         .then(function (b) { releaseBuf = b; });
     } catch (err) {}
   }
+  function applyAudioSettings() {
+    if (masterGain) masterGain.gain.value = SETTINGS.soundOn ? SETTINGS.volume : 0;
+  }
   // 移动端需要用户手势解锁音频
   document.addEventListener('pointerdown', function () {
     initAudio();
@@ -221,10 +328,10 @@
   }, { passive: true });
 
   function playBuffer(buf) {
-    if (!buf || !audioCtx) return null;
+    if (!buf || !audioCtx || !SETTINGS.soundOn) return null;
     var src = audioCtx.createBufferSource();
     src.buffer = buf;
-    src.connect(audioCtx.destination);
+    src.connect(masterGain || audioCtx.destination);
     src.start();
     return src;
   }
@@ -232,7 +339,7 @@
   // ===== 按压 / 松开 =====
   function pressDown() {
     pressStartedAt = performance.now();
-    pet.style.transform = SQUISH;
+    pet.style.transform = squishCSS();
     pressing = true;
     pressEnded = false;
     releasePlayed = false;
@@ -257,11 +364,11 @@
     if (performance.now() - pressStartedAt < PRESS_VISUAL_TAP_MS) {
       var prevTransition = pet.style.transition;
       pet.style.transition = 'none';
-      pet.style.transform = SQUISH;
+      pet.style.transform = squishCSS();
       void pet.offsetWidth; // 强制提交样式
       pet.style.transition = prevTransition;
     }
-    pet.style.transform = IDLE;
+    pet.style.transform = 'scaleY(1) scaleX(1)';
     pressing = false;
 
     if (pressEnded) { playReleaseNow(); return; }
@@ -269,10 +376,10 @@
     if (pressBuf && audioCtx && pressSrc) {
       var remain = Math.max(0, (pressStartAt + pressBuf.duration) - audioCtx.currentTime);
       var delay = Math.max(0, remain - RELEASE_LEAD_MS / 1000);
-      if (releaseBuf) {
+      if (releaseBuf && SETTINGS.soundOn) {
         var src = audioCtx.createBufferSource();
         src.buffer = releaseBuf;
-        src.connect(audioCtx.destination);
+        src.connect(masterGain || audioCtx.destination);
         src.start(audioCtx.currentTime + delay);
         releasePlayed = true;
       }
@@ -384,8 +491,19 @@
       });
   }
 
-  // ===== 保存当前图片到相册（浏览器下载；APK 内走下载目录/分享）=====
-  var saveBtn = document.getElementById('saveBtn');
+  // ===== ··· 更多菜单 =====
+  var menu = document.getElementById('menu');
+  var floatState = document.getElementById('floatState');
+  moreBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!gridBuilt) buildGrid();
+    menu.classList.toggle('open');
+  });
+  document.addEventListener('click', function (e) {
+    if (!menu.contains(e.target) && e.target !== moreBtn) menu.classList.remove('open');
+  });
+
+  // ===== 通用图片保存：APK 内存相册，浏览器走下载 =====
   var toast = document.getElementById('toast');
   var toastTimer = null;
   function showToast(msg) {
@@ -394,18 +512,17 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1600);
   }
-  saveBtn.addEventListener('pointerdown', function (e) {    e.stopPropagation();
-    var srcImg = petImg;
-    if (!srcImg.complete || !srcImg.naturalWidth) { showToast('图片还没加载好'); return; }
+  function isNative() {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }
+  function saveImageToAlbum(imgEl, done) {
+    if (!imgEl.complete || !imgEl.naturalWidth) { showToast('图片还没加载好'); return; }
     var c = document.createElement('canvas');
-    c.width = srcImg.naturalWidth;
-    c.height = srcImg.naturalHeight;
-    c.getContext('2d').drawImage(srcImg, 0, 0);
+    c.width = imgEl.naturalWidth;
+    c.height = imgEl.naturalHeight;
+    c.getContext('2d').drawImage(imgEl, 0, 0);
     var dataURL = c.toDataURL('image/png');
-
-    // APK 内：走 MediaStore 存入系统相册；浏览器：直接下载
-    var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    if (isNative) {
+    if (isNative()) {
       var Media = window.Capacitor.Plugins.Media;
       var ALBUM = '吉伊卡哇桌宠';
       Media.getAlbums().then(function (res) {
@@ -417,26 +534,193 @@
         return Media.createAlbum({ name: ALBUM }).then(function (r) { return r.id; });
       }).then(function (albumId) {
         return Media.savePhoto({ path: dataURL, albumIdentifier: albumId, name: 'chiikawa-' + Date.now() + '.png' });
-      }).then(function () {
-        showToast('已存到相册');
-      }).catch(function () {
-        showToast('保存失败');
-      });
+      }).then(function () { showToast('已存到相册'); if (done) done(); })
+        .catch(function () { showToast('保存失败'); });
     } else {
       var a = document.createElement('a');
       a.href = dataURL;
-      a.download = 'chiikawa-pet-' + Date.now() + '.png';
+      a.download = 'chiikawa-' + Date.now() + '.png';
       document.body.appendChild(a);
       a.click();
       a.remove();
       showToast('已保存');
+      if (done) done();
     }
+  }
+
+  // ===== 壁纸轮盘 =====
+  var wallLayer = document.getElementById('wallLayer');
+  var wallStrip = document.getElementById('wallStrip');
+  var wallSheet = document.getElementById('wallSheet');
+  var wallMask = document.getElementById('wallMask');
+  var wallOpacity = document.getElementById('wallOpacity');
+  var wallOpacityVal = document.getElementById('wallOpacityVal');
+  var wallSaveBtn = document.getElementById('wallSaveBtn');
+  var WALL = { src: null, opacity: 0 };
+  try { Object.assign(WALL, JSON.parse(localStorage.getItem('wallSetting') || '{}')); } catch (err) {}
+  var wallScrollTimer = null;
+  var wallBuilt = false;
+
+  function applyWallpaper() {
+    if (!WALL.src || !WALL.opacity) {
+      wallLayer.style.opacity = 0;
+    } else {
+      wallLayer.style.backgroundImage = 'url("' + WALL.src + '")';
+      wallLayer.style.opacity = WALL.opacity / 100;
+    }
+    try { localStorage.setItem('wallSetting', JSON.stringify(WALL)); } catch (err) {}
+  }
+
+  function buildWallStrip() {
+    if (wallBuilt) return;
+    fetch('assets/wallpapers.json')
+      .then(function (r) { return r.json(); })
+      .then(function (items) {
+        items.forEach(function (src) {
+          var t = document.createElement('div');
+          t.className = 'wallThumb';
+          t.style.backgroundImage = 'url("' + src + '")';
+          t.setAttribute('data-src', src);
+          t.addEventListener('click', function () {
+            t.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          });
+          wallStrip.appendChild(t);
+        });
+        wallBuilt = true;
+        // 恢复上次的透明度与选中
+        wallOpacity.value = WALL.opacity;
+        wallOpacityVal.textContent = WALL.opacity + '%';
+        applyWallpaper();
+        requestAnimationFrame(function () {
+          var target = wallStrip.querySelector('[data-src="' + WALL.src + '"]');
+          if (target) target.scrollIntoView({ inline: 'center', block: 'nearest' });
+          markCenterWall();
+        });
+        // 居中检测：滚动停止后取离中心最近的缩略图
+        wallStrip.addEventListener('scroll', function () {
+          clearTimeout(wallScrollTimer);
+          wallScrollTimer = setTimeout(markCenterWall, 120);
+        }, { passive: true });
+      });
+  }
+
+  function markCenterWall() {
+    var stripRect = wallStrip.getBoundingClientRect();
+    var center = stripRect.left + stripRect.width / 2;
+    var best = null, bestDist = Infinity;
+    wallStrip.querySelectorAll('.wallThumb').forEach(function (t) {
+      var r = t.getBoundingClientRect();
+      var d = Math.abs(r.left + r.width / 2 - center);
+      t.classList.remove('center');
+      if (d < bestDist) { bestDist = d; best = t; }
+    });
+    if (best) {
+      best.classList.add('center');
+      var src = best.getAttribute('data-src');
+      if (src !== WALL.src) {
+        WALL.src = src;
+        applyWallpaper();
+      }
+    }
+  }
+
+  wallOpacity.addEventListener('input', function () {
+    WALL.opacity = parseInt(wallOpacity.value, 10);
+    wallOpacityVal.textContent = WALL.opacity + '%';
+    applyWallpaper();
+  });
+  wallSaveBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!WALL.src) { showToast('还没有选中壁纸'); return; }
+    var im = new Image();
+    im.onload = function () { saveImageToAlbum(im); };
+    im.src = WALL.src;
+  });
+
+  // ===== 设置面板 =====
+  var setSheet = document.getElementById('setSheet');
+  var setMask = document.getElementById('setMask');
+  var elSoundOn = document.getElementById('setSoundOn');
+  var elVolume = document.getElementById('setVolume');
+  var elVolumeVal = document.getElementById('setVolumeVal');
+  var elSquish = document.getElementById('setSquish');
+  var elSquishVal = document.getElementById('setSquishVal');
+  var elSize = document.getElementById('setSize');
+  var elSizeVal = document.getElementById('setSizeVal');
+  var elTapSquish = document.getElementById('setTapSquish');
+
+  function loadSettingsUI() {
+    elSoundOn.checked = SETTINGS.soundOn;
+    elVolume.value = Math.round(SETTINGS.volume * 100);
+    elVolumeVal.textContent = Math.round(SETTINGS.volume * 100) + '%';
+    elSquish.value = Math.round(SETTINGS.squish * 100);
+    elSquishVal.textContent = Math.round(SETTINGS.squish * 100) + '%';
+    elSize.value = SETTINGS.floatSize;
+    elSizeVal.textContent = SETTINGS.floatSize + 'dp';
+    elTapSquish.checked = SETTINGS.tapSquish;
+  }
+  elSoundOn.addEventListener('change', function () {
+    SETTINGS.soundOn = elSoundOn.checked;
+    applyAudioSettings(); saveSettings();
+  });
+  elVolume.addEventListener('input', function () {
+    SETTINGS.volume = parseInt(elVolume.value, 10) / 100;
+    elVolumeVal.textContent = elVolume.value + '%';
+    applyAudioSettings(); saveSettings();
+  });
+  elSquish.addEventListener('input', function () {
+    SETTINGS.squish = parseInt(elSquish.value, 10) / 100;
+    elSquishVal.textContent = elSquish.value + '%';
+    saveSettings(); // 形变幅度下次按压即生效
+  });
+  elSize.addEventListener('input', function () {
+    SETTINGS.floatSize = parseInt(elSize.value, 10);
+    elSizeVal.textContent = SETTINGS.floatSize + 'dp';
+    saveSettings();
+    pushFloatConfig(); // 悬浮窗开着时实时生效
+  });
+  elTapSquish.addEventListener('change', function () {
+    SETTINGS.tapSquish = elTapSquish.checked;
+    saveSettings();
+    pushFloatConfig();
+  });
+
+  function openSheet(sheet, mask) {
+    sheet.classList.add('open');
+    mask.classList.add('open');
+  }
+  function closeSheet(sheet, mask) {
+    sheet.classList.remove('open');
+    mask.classList.remove('open');
+  }
+  wallMask.addEventListener('click', function () { closeSheet(wallSheet, wallMask); });
+  setMask.addEventListener('click', function () { closeSheet(setSheet, setMask); });
+
+  // ===== 菜单动作分发 =====
+  var floatingOn = false;
+  function pushFloatConfig() {
+    if (!isNative() || !floatingOn) return;
+    try {
+      window.Capacitor.Plugins.FloatingPet.setConfig({
+        sizeDp: SETTINGS.floatSize,
+        tapSquish: SETTINGS.tapSquish,
+        volume: SETTINGS.volume
+      });
+    } catch (err) {}
+  }
+  menu.querySelectorAll('.mi').forEach(function (mi) {
+    mi.addEventListener('click', function (e) {
+      e.stopPropagation();
+      menu.classList.remove('open');
+      var act = mi.getAttribute('data-act');
+      if (act === 'wall') { buildWallStrip(); openSheet(wallSheet, wallMask); }
+      else if (act === 'settings') { loadSettingsUI(); openSheet(setSheet, setMask); }
+      else if (act === 'save') { saveImageToAlbum(petImg); }
+      else if (act === 'float') { toggleFloat(); }
+    });
   });
 
   // ===== 悬浮桌宠（仅 APK 内）：把当前图片挂到所有应用上层 =====
-  function isNative() {
-    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-  }
   function currentImageBase64() {
     var c = document.createElement('canvas');
     c.width = petImg.naturalWidth;
@@ -444,10 +728,7 @@
     c.getContext('2d').drawImage(petImg, 0, 0);
     return c.toDataURL('image/png').split(',')[1];
   }
-  var floatBtn = document.getElementById('floatBtn');
-  var floatingOn = false;
-  floatBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
+  function toggleFloat() {
     if (!isNative()) { showToast('悬浮窗仅在 APK 内可用'); return; }
     var FP = window.Capacitor.Plugins.FloatingPet;
     FP.checkOverlay().then(function (res) {
@@ -459,22 +740,27 @@
       if (floatingOn) {
         FP.hide().then(function () {
           floatingOn = false;
-          floatBtn.classList.remove('on');
+          floatState.textContent = '关';
           showToast('悬浮桌宠已关闭');
         });
         return;
       }
       if (!petImg.complete || !petImg.naturalWidth) { showToast('图片还没加载好'); return; }
-      FP.show({ base64: currentImageBase64() }).then(function () {
+      FP.show({
+        base64: currentImageBase64(),
+        sizeDp: SETTINGS.floatSize,
+        tapSquish: SETTINGS.tapSquish,
+        volume: SETTINGS.volume
+      }).then(function () {
         floatingOn = true;
-        floatBtn.classList.add('on');
+        floatState.textContent = '开';
         showToast('悬浮桌宠已开启 · 拖拽移动 / 双指缩放 / 单击挤压 / 长按关闭');
       }).catch(function () { showToast('开启失败'); });
     }).catch(function () { showToast('操作失败'); });
-  });
+  }
 
   // ===== 自动更新：GitHub Releases 作为免费更新源 =====
-  var APP_VERSION = '1.2';
+  var APP_VERSION = '1.3';
   var REPO_API = 'https://api.github.com/repos/Keikiwa/ChikawaDesktopPet/releases/latest';
   function isNewerVersion(a, b) {
     var pa = a.split('.'), pb = b.split('.');

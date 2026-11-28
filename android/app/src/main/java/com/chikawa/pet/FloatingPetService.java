@@ -34,7 +34,11 @@ public class FloatingPetService extends Service {
 
     public static final String ACTION_SHOW = "SHOW";
     public static final String ACTION_HIDE = "HIDE";
+    public static final String ACTION_CONFIG = "CONFIG";
     public static final String EXTRA_BASE64 = "base64";
+    public static final String EXTRA_SIZE_DP = "sizeDp";
+    public static final String EXTRA_TAP_SQUISH = "tapSquish";
+    public static final String EXTRA_VOLUME = "volume";
 
     private static final String CHANNEL_ID = "floating_pet";
     private static final float MIN_DP = 60f;
@@ -47,14 +51,20 @@ public class FloatingPetService extends Service {
     private float widthDp = 140f;
     private float aspect = 1f;
     private int touchPadPx = 0;
+    private boolean tapSquishOn = true;
+    private float volume = 1f;
     private SoundPool soundPool;
     private int squeakId = 0;
+    private int squeak2Id = 0;
+    private long squeakDurationMs = 240; // Ya1 时长，用于排期 Ya2
+    private android.os.Handler mainHandler;
 
     @Override
     public void onCreate() {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         startForeground(1, buildNotification());
+        mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         initSound();
     }
 
@@ -66,9 +76,28 @@ public class FloatingPetService extends Service {
             hideNow();
             return START_NOT_STICKY;
         }
+        if (ACTION_CONFIG.equals(action)) {
+            applyConfig(intent);
+            return START_NOT_STICKY;
+        }
+        applyConfig(intent); // SHOW 里也可能带配置
         String b64 = intent.getStringExtra(EXTRA_BASE64);
         if (b64 != null) showPet(decode(b64));
         return START_NOT_STICKY;
+    }
+
+    private void applyConfig(Intent intent) {
+        if (intent.hasExtra(EXTRA_SIZE_DP)) {
+            float dp = intent.getFloatExtra(EXTRA_SIZE_DP, widthDp);
+            widthDp = Math.max(MIN_DP, Math.min(MAX_DP, dp));
+            if (rootView != null) applySize();
+        }
+        if (intent.hasExtra(EXTRA_TAP_SQUISH)) {
+            tapSquishOn = intent.getBooleanExtra(EXTRA_TAP_SQUISH, true);
+        }
+        if (intent.hasExtra(EXTRA_VOLUME)) {
+            volume = intent.getFloatExtra(EXTRA_VOLUME, 1f);
+        }
     }
 
     private Bitmap decode(String b64) {
@@ -201,20 +230,29 @@ public class FloatingPetService extends Service {
         wm.updateViewLayout(rootView, params);
     }
 
-    /** 轻点：挤压回弹 + 吱吱声 */
+    /** 轻点：挤压回弹 + 按压音 Ya1、松手音 Ya2 排期衔接（与 App 内交互一致） */
     private void playTap() {
-        if (imgView == null) return;
-        imgView.setPivotX(imgView.getWidth() / 2f);
-        imgView.setPivotY(imgView.getHeight());
-        imgView.animate()
-                .scaleX(1.06f).scaleY(0.85f).setDuration(90)
-                .withEndAction(() -> {
-                    if (imgView != null) {
-                        imgView.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
-                    }
-                }).start();
+        if (!tapSquishOn && (soundPool == null || squeakId == 0)) return;
+        if (tapSquishOn && imgView != null) {
+            imgView.setPivotX(imgView.getWidth() / 2f);
+            imgView.setPivotY(imgView.getHeight());
+            imgView.animate()
+                    .scaleX(1.06f).scaleY(0.85f).setDuration(90)
+                    .withEndAction(() -> {
+                        if (imgView != null) {
+                            imgView.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
+                        }
+                    }).start();
+        }
         if (soundPool != null && squeakId != 0) {
-            soundPool.play(squeakId, 1f, 1f, 1, 0, 1f);
+            soundPool.play(squeakId, volume, volume, 1, 0, 1f);
+            // Ya1 结束前 40ms 接 Ya2（对齐 App 内的松手音衔接）
+            if (squeak2Id != 0) {
+                long delay = Math.max(0, squeakDurationMs - 40);
+                mainHandler.postDelayed(() -> {
+                    if (soundPool != null) soundPool.play(squeak2Id, volume, volume, 1, 0, 1f);
+                }, delay);
+            }
         }
     }
 
@@ -225,21 +263,49 @@ public class FloatingPetService extends Service {
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA).build())
                     .build();
-            InputStream is = getAssets().open("public/assets/Ya1.mp3");
+            squeakId = loadAssetSound("public/assets/Ya1.mp3");
+            squeak2Id = loadAssetSound("public/assets/Ya2.mp3");
+            squeakDurationMs = assetDurationMs("public/assets/Ya1.mp3");
+        } catch (Exception e) {
+            squeakId = 0; // 无声兜底
+        }
+    }
+
+    /** SoundPool 不支持 byte[]/流，先落到缓存文件再加载 */
+    private int loadAssetSound(String assetPath) {
+        try (InputStream is = getAssets().open(assetPath)) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            is.close();
-            // SoundPool 不支持 byte[]，落到临时文件再加载
-            java.io.File tmp = new java.io.File(getCacheDir(), "pet_squeak.mp3");
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp);
-            fos.write(bos.toByteArray());
-            fos.close();
-            squeakId = soundPool.load(tmp.getAbsolutePath(), 1);
+            String name = assetPath.replace('/', '_');
+            java.io.File tmp = new java.io.File(getCacheDir(), name);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                fos.write(bos.toByteArray());
+            }
+            return soundPool.load(tmp.getAbsolutePath(), 1);
         } catch (Exception e) {
-            squeakId = 0; // 无声兜底
+            return 0;
         }
+    }
+
+    private long assetDurationMs(String assetPath) {
+        try (InputStream is = getAssets().open(assetPath)) {
+            String name = assetPath.replace('/', '_');
+            java.io.File tmp = new java.io.File(getCacheDir(), "dur_" + name);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+            }
+            android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+            mmr.setDataSource(tmp.getAbsolutePath());
+            String d = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            mmr.release();
+            if (d != null) return Long.parseLong(d);
+        } catch (Exception ignored) {
+        }
+        return 240;
     }
 
     private void hideNow() {

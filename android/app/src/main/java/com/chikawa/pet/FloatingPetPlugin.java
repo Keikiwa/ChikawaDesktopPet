@@ -52,6 +52,7 @@ public class FloatingPetPlugin extends Plugin {
         Intent intent = new Intent(getContext(), FloatingPetService.class);
         intent.setAction(FloatingPetService.ACTION_SHOW);
         intent.putExtra(FloatingPetService.EXTRA_BASE64, base64);
+        putConfig(intent, call);
         ContextCompat.startForegroundService(getContext(), intent);
         call.resolve();
     }
@@ -62,5 +63,24 @@ public class FloatingPetPlugin extends Plugin {
         intent.setAction(FloatingPetService.ACTION_HIDE);
         getContext().startService(intent);
         call.resolve();
+    }
+
+    /** 悬浮窗运行中的配置热更新（大小/单击挤压/音量） */
+    @PluginMethod
+    public void setConfig(PluginCall call) {
+        Intent intent = new Intent(getContext(), FloatingPetService.class);
+        intent.setAction(FloatingPetService.ACTION_CONFIG);
+        putConfig(intent, call);
+        getContext().startService(intent);
+        call.resolve();
+    }
+
+    private void putConfig(Intent intent, PluginCall call) {
+        Double sizeDp = call.getDouble("sizeDp");
+        Boolean tapSquish = call.getBoolean("tapSquish");
+        Double volume = call.getDouble("volume");
+        if (sizeDp != null) intent.putExtra(FloatingPetService.EXTRA_SIZE_DP, sizeDp.floatValue());
+        if (tapSquish != null) intent.putExtra(FloatingPetService.EXTRA_TAP_SQUISH, tapSquish.booleanValue());
+        if (volume != null) intent.putExtra(FloatingPetService.EXTRA_VOLUME, volume.floatValue());
     }
 }
