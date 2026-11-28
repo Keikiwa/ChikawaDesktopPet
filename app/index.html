@@ -60,19 +60,100 @@
   .avatar img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
   .avatar.active { border-color: #8ec5b6; transform: scale(1.1); }
   .avatar:active { transform: scale(.95); }
+
+  /* ===== 左上角 `···` 按钮 ===== */
+  #moreBtn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top)); left: 14px;
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.9);
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    border: none;
+    font-size: 20px; font-weight: 700; letter-spacing: 2px;
+    color: #b9a58e; line-height: 0;
+    cursor: pointer;
+    z-index: 20;
+  }
+
+  /* ===== 不显眼的保存按钮（右上角小圆点）===== */
+  #saveBtn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top)); right: 14px;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.55);
+    box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    border: none;
+    color: #cbbfae;
+    cursor: pointer;
+    z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+  }
+  #saveBtn:active { transform: scale(.92); }
+
+  /* ===== 图库网格浮层 ===== */
+  #gallery {
+    position: fixed; inset: 0;
+    background: rgba(60, 52, 44, .55);
+    backdrop-filter: blur(6px);
+    z-index: 30;
+    display: none;
+    padding: max(14px, env(safe-area-inset-top)) 10px 10px;
+  }
+  #gallery.open { display: block; }
+  #grid {
+    height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 8px;
+    padding: 4px 4px 20px;
+  }
+  .cell {
+    background: #fff;
+    border-radius: 10px;
+    height: 96px;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+    padding: 6px;
+  }
+  .cell img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; pointer-events: none; flex-shrink: 1; }
+  .cell:active { transform: scale(.94); }
+
+  /* ===== 保存提示 toast ===== */
+  #toast {
+    position: fixed; left: 50%; bottom: 110px;
+    transform: translateX(-50%);
+    background: rgba(56,52,53,.85); color: #fff;
+    font-size: 13px; padding: 8px 16px; border-radius: 20px;
+    opacity: 0; transition: opacity .25s ease;
+    pointer-events: none; z-index: 40;
+  }
+  #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
+  <button id="moreBtn">···</button>
+  <button id="saveBtn" title="保存到相册">⬇</button>
+
   <div id="stage">
     <div id="pet">
       <div id="breath"><img id="petImg" src="assets/chiikawa.png" alt="pet"></div>
     </div>
   </div>
+
   <div id="switcher">
     <div class="avatar active" data-char="chiikawa"><img src="assets/chiikawa.png" alt="吉伊"></div>
     <div class="avatar" data-char="hachiware"><img src="assets/hachiware.png" alt="小八"></div>
     <div class="avatar" data-char="usagi"><img src="assets/usagi.png" alt="乌萨奇"></div>
   </div>
+
+  <div id="gallery"><div id="grid"></div></div>
+  <div id="toast"></div>
 
 <script>
 (function () {
@@ -187,7 +268,7 @@
   pet.addEventListener('pointerup', pressUp);
   pet.addEventListener('pointercancel', pressUp);
 
-  // ===== 角色切换 =====
+  // ===== 默认三角色切换 =====
   var avatars = document.querySelectorAll('.avatar');
   avatars.forEach(function (av) {
     av.addEventListener('pointerdown', function (e) {
@@ -198,6 +279,72 @@
       av.classList.add('active');
       petImg.src = CHARACTERS[key];
     });
+  });
+
+  // ===== 图库：所有 raw 贴图，网格选择 =====
+  var gallery = document.getElementById('gallery');
+  var grid = document.getElementById('grid');
+  var moreBtn = document.getElementById('moreBtn');
+  var gridBuilt = false;
+
+  moreBtn.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    if (!gridBuilt) buildGrid();
+    gallery.classList.toggle('open');
+  });
+  gallery.addEventListener('pointerdown', function (e) {
+    // 点浮层空白处关闭
+    if (e.target === gallery || e.target === grid) gallery.classList.remove('open');
+  });
+
+  function buildGrid() {
+    fetch('assets/manifest.json')
+      .then(function (r) { return r.json(); })
+      .then(function (items) {
+        items.forEach(function (src) {
+          var cell = document.createElement('div');
+          cell.className = 'cell';
+          var img = document.createElement('img');
+          img.loading = 'lazy';
+          img.src = src;
+          cell.appendChild(img);
+          cell.addEventListener('pointerdown', function (e) {
+            e.stopPropagation();
+            petImg.src = src;
+            avatars.forEach(function (a) { a.classList.remove('active'); });
+            gallery.classList.remove('open');
+          });
+          grid.appendChild(cell);
+        });
+        gridBuilt = true;
+      });
+  }
+
+  // ===== 保存当前图片到相册（浏览器下载；APK 内走下载目录/分享）=====
+  var saveBtn = document.getElementById('saveBtn');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1600);
+  }
+  saveBtn.addEventListener('pointerdown', function (e) {
+    e.stopPropagation();
+    var srcImg = petImg;
+    if (!srcImg.complete || !srcImg.naturalWidth) { showToast('图片还没加载好'); return; }
+    var c = document.createElement('canvas');
+    c.width = srcImg.naturalWidth;
+    c.height = srcImg.naturalHeight;
+    c.getContext('2d').drawImage(srcImg, 0, 0);
+    var a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = 'chiikawa-pet-' + Date.now() + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('已保存');
   });
 })();
 </script>
