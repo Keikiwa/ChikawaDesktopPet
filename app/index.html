@@ -93,6 +93,24 @@
   }
   #saveBtn:active { transform: scale(.92); }
 
+  /* 悬浮窗开关：藏在保存按钮下面 */
+  #floatBtn {
+    position: fixed;
+    top: calc(max(14px, env(safe-area-inset-top)) + 42px); right: 14px;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.55);
+    box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    border: none;
+    color: #cbbfae;
+    cursor: pointer;
+    z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+  #floatBtn.on { background: #8ec5b6; color: #fff; }
+  #floatBtn:active { transform: scale(.92); }
+
   /* ===== 图库网格浮层 ===== */
   #gallery {
     position: fixed; inset: 0;
@@ -139,6 +157,7 @@
 <body>
   <button id="moreBtn">···</button>
   <button id="saveBtn" title="保存到相册">⬇</button>
+  <button id="floatBtn" title="悬浮窗">浮</button>
 
   <div id="stage">
     <div id="pet">
@@ -375,8 +394,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1600);
   }
-  saveBtn.addEventListener('pointerdown', function (e) {
-    e.stopPropagation();
+  saveBtn.addEventListener('pointerdown', function (e) {    e.stopPropagation();
     var srcImg = petImg;
     if (!srcImg.complete || !srcImg.naturalWidth) { showToast('图片还没加载好'); return; }
     var c = document.createElement('canvas');
@@ -414,6 +432,83 @@
       showToast('已保存');
     }
   });
+
+  // ===== 悬浮桌宠（仅 APK 内）：把当前图片挂到所有应用上层 =====
+  function isNative() {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }
+  function currentImageBase64() {
+    var c = document.createElement('canvas');
+    c.width = petImg.naturalWidth;
+    c.height = petImg.naturalHeight;
+    c.getContext('2d').drawImage(petImg, 0, 0);
+    return c.toDataURL('image/png').split(',')[1];
+  }
+  var floatBtn = document.getElementById('floatBtn');
+  var floatingOn = false;
+  floatBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (!isNative()) { showToast('悬浮窗仅在 APK 内可用'); return; }
+    var FP = window.Capacitor.Plugins.FloatingPet;
+    FP.checkOverlay().then(function (res) {
+      if (!res.granted) {
+        FP.requestOverlay();
+        showToast('请授予"显示在其他应用上层"权限，回来再点一次');
+        return;
+      }
+      if (floatingOn) {
+        FP.hide().then(function () {
+          floatingOn = false;
+          floatBtn.classList.remove('on');
+          showToast('悬浮桌宠已关闭');
+        });
+        return;
+      }
+      if (!petImg.complete || !petImg.naturalWidth) { showToast('图片还没加载好'); return; }
+      FP.show({ base64: currentImageBase64() }).then(function () {
+        floatingOn = true;
+        floatBtn.classList.add('on');
+        showToast('悬浮桌宠已开启 · 拖拽移动 / 双指缩放 / 单击挤压 / 长按关闭');
+      }).catch(function () { showToast('开启失败'); });
+    }).catch(function () { showToast('操作失败'); });
+  });
+
+  // ===== 自动更新：GitHub Releases 作为免费更新源 =====
+  var APP_VERSION = '1.1';
+  var REPO_API = 'https://api.github.com/repos/Keikiwa/ChikawaDesktopPet/releases/latest';
+  function isNewerVersion(a, b) {
+    var pa = a.split('.'), pb = b.split('.');
+    for (var i = 0; i < 3; i++) {
+      var x = parseInt(pa[i] || '0', 10), y = parseInt(pb[i] || '0', 10);
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+  function checkUpdate() {
+    try {
+      var last = parseInt(localStorage.getItem('updateCheckAt') || '0', 10);
+      if (Date.now() - last < 20 * 3600 * 1000) return; // 每 20 小时查一次
+      localStorage.setItem('updateCheckAt', String(Date.now()));
+      fetch(REPO_API)
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (rel) {
+          if (!rel || !rel.tag_name) return;
+          var latest = rel.tag_name.replace(/^v/, '');
+          if (!isNewerVersion(latest, APP_VERSION)) return;
+          var asset = null;
+          (rel.assets || []).forEach(function (a) {
+            if (a.name && a.name.slice(-4).toLowerCase() === '.apk') asset = a;
+          });
+          if (!asset) return;
+          if (window.confirm('发现新版本 ' + rel.tag_name + '，是否前往下载？')) {
+            window.open(asset.browser_download_url, '_blank');
+          } else {
+            showToast('有新版本 v' + latest + ' 可下载');
+          }
+        }).catch(function () {});
+    } catch (err) {}
+  }
+  checkUpdate();
 })();
 </script>
 </body>
