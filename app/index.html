@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>ちいかわ桌宠</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; touch-action: none; }
+  body {
+    background: #faf6ef;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: system-ui, sans-serif;
+  }
+
+  /* ===== 角色舞台 ===== */
+  #stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* 角色容器：按压形变作用在这里，锚点在脚底 */
+  #pet {
+    width: min(62vw, 320px);
+    transform-origin: 50% 100%;
+    /* 松手回弹：带过冲的弹簧曲线（参考 whale-widget） */
+    transition: transform .22s cubic-bezier(.34, 1.56, .64, 1);
+    will-change: transform;
+    cursor: pointer;
+  }
+  #pet img { display: block; width: 100%; pointer-events: none; }
+  /* 待机呼吸：和按压形变分层，避免互相干扰 */
+  #breath {
+    animation: breath 3.2s ease-in-out infinite;
+    transform-origin: 50% 100%;
+  }
+  @keyframes breath {
+    0%, 100% { transform: scale(1, 1); }
+    50%      { transform: scale(1.015, .985); }
+  }
+
+  /* ===== 角色切换 ===== */
+  #switcher {
+    display: flex; gap: 14px;
+    padding: 18px 0 max(20px, env(safe-area-inset-bottom));
+  }
+  .avatar {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    border: 3px solid transparent;
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    transition: border-color .15s ease, transform .15s ease;
+    cursor: pointer;
+    padding: 6px;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .avatar.active { border-color: #8ec5b6; transform: scale(1.1); }
+  .avatar:active { transform: scale(.95); }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div id="pet">
+      <div id="breath"><img id="petImg" src="assets/chiikawa.png" alt="pet"></div>
+    </div>
+  </div>
+  <div id="switcher">
+    <div class="avatar active" data-char="chiikawa"><img src="assets/chiikawa.png" alt="吉伊"></div>
+    <div class="avatar" data-char="hachiware"><img src="assets/hachiware.png" alt="小八"></div>
+    <div class="avatar" data-char="usagi"><img src="assets/usagi.png" alt="乌萨奇"></div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  var CHARACTERS = {
+    chiikawa:  'assets/chiikawa.png',
+    hachiware: 'assets/hachiware.png',
+    usagi:     'assets/usagi.png'
+  };
+
+  // ===== 交互参数（对齐 DeepSeek-Balance-Whale-Widget 的实测手感）=====
+  var SQUISH = 'scaleY(0.88) scaleX(1.05)';   // 按压形变：纵向压 12%、横向鼓 5%
+  var IDLE = 'scaleY(1) scaleX(1)';
+  var PRESS_VISUAL_TAP_MS = 32;               // 超短点按：强制展示至少 32ms 压扁
+  var RELEASE_LEAD_MS = 40;                   // 松手音比按压音结束提前 40ms 接上
+
+  var pet = document.getElementById('pet');
+  var petImg = document.getElementById('petImg');
+  var pressing = false;
+  var pressStartedAt = 0;
+  var pressEnded = false;
+  var releasePlayed = false;
+
+  // ===== 音效：Web Audio 预解码，pointerdown 同步起播保证手感 =====
+  var audioCtx = null;
+  var pressBuf = null, releaseBuf = null;
+  var pressSrc = null, pressStartAt = 0;
+
+  function initAudio() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      fetch('assets/Ya1.mp3').then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { return audioCtx.decodeAudioData(b); })
+        .then(function (b) { pressBuf = b; });
+      fetch('assets/Ya2.mp3').then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { return audioCtx.decodeAudioData(b); })
+        .then(function (b) { releaseBuf = b; });
+    } catch (err) {}
+  }
+  // 移动端需要用户手势解锁音频
+  document.addEventListener('pointerdown', function () {
+    initAudio();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }, { passive: true });
+
+  function playBuffer(buf) {
+    if (!buf || !audioCtx) return null;
+    var src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    src.start();
+    return src;
+  }
+
+  // ===== 按压 / 松开 =====
+  function pressDown() {
+    pressStartedAt = performance.now();
+    pet.style.transform = SQUISH;
+    pressing = true;
+    pressEnded = false;
+    releasePlayed = false;
+    pressSrc = playBuffer(pressBuf);
+    pressStartAt = audioCtx ? audioCtx.currentTime : 0;
+    if (pressSrc) {
+      pressSrc.onended = function () {
+        pressEnded = true;
+        if (!pressing && !releasePlayed) playReleaseNow();
+      };
+    }
+  }
+
+  function playReleaseNow() {
+    if (releasePlayed) return;
+    releasePlayed = true;
+    playBuffer(releaseBuf);
+  }
+
+  function pressUp() {
+    // 超短点按：先无过渡落至压扁态，再从压扁态启动弹簧回弹
+    if (performance.now() - pressStartedAt < PRESS_VISUAL_TAP_MS) {
+      var prevTransition = pet.style.transition;
+      pet.style.transition = 'none';
+      pet.style.transform = SQUISH;
+      void pet.offsetWidth; // 强制提交样式
+      pet.style.transition = prevTransition;
+    }
+    pet.style.transform = IDLE;
+    pressing = false;
+
+    if (pressEnded) { playReleaseNow(); return; }
+    // 点按太快：把松手音排期到按压音快结束的时刻（音频线程精确排期）
+    if (pressBuf && audioCtx && pressSrc) {
+      var remain = Math.max(0, (pressStartAt + pressBuf.duration) - audioCtx.currentTime);
+      var delay = Math.max(0, remain - RELEASE_LEAD_MS / 1000);
+      if (releaseBuf) {
+        var src = audioCtx.createBufferSource();
+        src.buffer = releaseBuf;
+        src.connect(audioCtx.destination);
+        src.start(audioCtx.currentTime + delay);
+        releasePlayed = true;
+      }
+    }
+  }
+
+  pet.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    pet.setPointerCapture(e.pointerId);
+    pressDown();
+  });
+  pet.addEventListener('pointerup', pressUp);
+  pet.addEventListener('pointercancel', pressUp);
+
+  // ===== 角色切换 =====
+  var avatars = document.querySelectorAll('.avatar');
+  avatars.forEach(function (av) {
+    av.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+      var key = av.getAttribute('data-char');
+      if (av.classList.contains('active')) return;
+      avatars.forEach(function (a) { a.classList.remove('active'); });
+      av.classList.add('active');
+      petImg.src = CHARACTERS[key];
+    });
+  });
+})();
+</script>
+</body>
+</html>
